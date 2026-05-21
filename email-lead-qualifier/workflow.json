@@ -1,0 +1,212 @@
+{
+  "name": "Demo / Email Lead Qualifier",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-qualifier",
+        "responseMode": "responseNode",
+        "options": {
+          "onError": "continueRegularOutput"
+        }
+      }
+    },
+    {
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "Set Lead Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {"id": "field-nom", "name": "nom", "value": "={{ $json.body.nom }}", "type": "string"},
+            {"id": "field-email", "name": "email", "value": "={{ $json.body.email }}", "type": "string"},
+            {"id": "field-entreprise", "name": "entreprise", "value": "={{ $json.body.entreprise }}", "type": "string"},
+            {"id": "field-message", "name": "message", "value": "={{ $json.body.message }}", "type": "string"}
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "Basic LLM Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [680, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Tu es un expert en qualification de leads B2B.\\n\\nVoici les informations du prospect :\\nNom : ' + $json.nom + '\\nEmail : ' + $json.email + '\\nEntreprise : ' + $json.entreprise + '\\nMessage : ' + $json.message + '\\n\\nClassifie ce lead en HOT, WARM ou COLD :\\n- HOT : besoin urgent, budget identifie, decideur en contact direct, message precis\\n- WARM : interet reel mais flou, pas de budget confirme, ou interlocuteur non decideur\\n- COLD : message vague, besoin non identifiable\\n\\nReponds avec un score (HOT, WARM ou COLD) et une justification en une phrase.' }}"
+      }
+    },
+    {
+      "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+      "name": "Anthropic Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.5,
+      "position": [680, 480],
+      "parameters": {
+        "model": {"mode": "id", "value": "claude-haiku-4-5-20251001"},
+        "options": {}
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "id": "e5f6a7b8-c9d0-1234-efab-345678901234",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [680, 600],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"score\":{\"type\":\"string\",\"enum\":[\"HOT\",\"WARM\",\"COLD\"]},\"justification\":{\"type\":\"string\"}},\"required\":[\"score\",\"justification\"]}"
+      }
+    },
+    {
+      "id": "f6a7b8c9-d0e1-2345-fabc-456789012345",
+      "name": "Switch Score",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [900, 300],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {"caseSensitive": false, "leftValue": "", "typeValidation": "loose"},
+                "conditions": [{"leftValue": "={{ $json.text }}", "rightValue": "HOT", "operator": {"type": "string", "operation": "contains"}}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "HOT"
+            },
+            {
+              "conditions": {
+                "options": {"caseSensitive": false, "leftValue": "", "typeValidation": "loose"},
+                "conditions": [{"leftValue": "={{ $json.text }}", "rightValue": "WARM", "operator": {"type": "string", "operation": "contains"}}],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "WARM"
+            }
+          ]
+        },
+        "options": {"fallbackOutput": "extra"}
+      }
+    },
+    {
+      "id": "a7b8c9d0-e1f2-3456-abcd-567890123456",
+      "name": "Gmail HOT Lead",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1120, 180],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "VOTRE_EMAIL@example.com",
+        "subject": "=Lead HOT : {{ $('Set Lead Fields').item.json.nom }} - {{ $('Set Lead Fields').item.json.entreprise }}",
+        "emailType": "html",
+        "message": "=<h2>Nouveau lead HOT</h2><p><strong>Nom :</strong> {{ $('Set Lead Fields').item.json.nom }}</p><p><strong>Email :</strong> {{ $('Set Lead Fields').item.json.email }}</p><p><strong>Entreprise :</strong> {{ $('Set Lead Fields').item.json.entreprise }}</p><p><strong>Message :</strong> {{ $('Set Lead Fields').item.json.message }}</p><hr><p><strong>Score IA :</strong> HOT</p><p><strong>Justification :</strong> {{ $json.text }}</p>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "id": "b8c9d0e1-f2a3-4567-bcde-678901234567",
+      "name": "Google Sheets WARM Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1120, 420],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {"mode": "id", "value": "VOTRE_SHEET_ID"},
+        "sheetName": {"mode": "id", "value": "0"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "nom": "={{ $('Set Lead Fields').item.json.nom }}",
+            "email": "={{ $('Set Lead Fields').item.json.email }}",
+            "entreprise": "={{ $('Set Lead Fields').item.json.entreprise }}",
+            "message": "={{ $('Set Lead Fields').item.json.message }}",
+            "score": "=WARM",
+            "justification": "={{ $json.text }}",
+            "date": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {"id": "nom", "displayName": "nom", "canBeUsedToMatch": false},
+            {"id": "email", "displayName": "email", "canBeUsedToMatch": false},
+            {"id": "entreprise", "displayName": "entreprise", "canBeUsedToMatch": false},
+            {"id": "message", "displayName": "message", "canBeUsedToMatch": false},
+            {"id": "score", "displayName": "score", "canBeUsedToMatch": false},
+            {"id": "justification", "displayName": "justification", "canBeUsedToMatch": false},
+            {"id": "date", "displayName": "date", "canBeUsedToMatch": false}
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "id": "c9d0e1f2-a3b4-5678-cdef-789012345678",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [460, 520],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, score: $('Basic LLM Chain').item.json.text }) }}",
+        "options": {"responseCode": 200}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {"main": [[{"node": "Set Lead Fields", "type": "main", "index": 0}]]},
+    "Set Lead Fields": {"main": [[{"node": "Basic LLM Chain", "type": "main", "index": 0}]]},
+    "Basic LLM Chain": {"main": [[{"node": "Switch Score", "type": "main", "index": 0}]]},
+    "Anthropic Chat Model": {"ai_languageModel": [[{"node": "Basic LLM Chain", "type": "ai_languageModel", "index": 0}]]},
+    "Structured Output Parser": {"ai_outputParser": [[{"node": "Basic LLM Chain", "type": "ai_outputParser", "index": 0}]]},
+    "Switch Score": {
+      "main": [
+        [{"node": "Gmail HOT Lead", "type": "main", "index": 0}],
+        [{"node": "Google Sheets WARM Lead", "type": "main", "index": 0}]
+      ]
+    },
+    "Gmail HOT Lead": {"main": [[{"node": "Respond to Webhook", "type": "main", "index": 0}]]},
+    "Google Sheets WARM Lead": {"main": [[{"node": "Respond to Webhook", "type": "main", "index": 0}]]}
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [],
+  "pinData": {}
+}
